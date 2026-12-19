@@ -7,14 +7,22 @@ package app.zen.browser.onboarding
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.asFlow
 import androidx.lifecycle.viewModelScope
 import app.zen.browser.db.ZenDatabase
 import app.zen.browser.prefs.PrefKeys
 import app.zen.browser.prefs.PreferencesRepository
+import app.zen.browser.ui.main.SearchEngine
+import app.zen.browser.ui.theme.ThemeMode
+import app.zen.browser.ui.theme.ZenAccent
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -30,6 +38,13 @@ data class OnboardingUiState(
     val error: OnboardingError? = null,
 )
 
+/** What the welcome tour shows as selected: the live values of the preferences it writes. */
+data class WelcomeChoices(
+    val theme: ThemeMode = ThemeMode.DEFAULT,
+    val accent: ZenAccent = ZenAccent.DEFAULT,
+    val searchEngine: SearchEngine = SearchEngine.DUCKDUCKGO,
+)
+
 @HiltViewModel
 class OnboardingViewModel @Inject constructor(
     private val prefs: PreferencesRepository,
@@ -38,6 +53,14 @@ class OnboardingViewModel @Inject constructor(
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(OnboardingUiState())
     val uiState = _uiState.asStateFlow()
+    /** Theme, accent and search engine, as stored. The tour writes them immediately, so the app restyles behind it. */
+    val choices: StateFlow<WelcomeChoices> = combine(
+        prefs.observe(PrefKeys.THEME, ThemeMode.DEFAULT.pref).asFlow(),
+        prefs.observe(PrefKeys.PALETTE, ZenAccent.DEFAULT.pref).asFlow(),
+        prefs.observe(PrefKeys.SEARCH_ENGINE, SearchEngine.DUCKDUCKGO.prefValue).asFlow(),
+    ) { theme, accent, engine ->
+        WelcomeChoices(ThemeMode.fromPref(theme), ZenAccent.fromPref(accent), SearchEngine.fromPref(engine))
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WelcomeChoices())
     private var pickedUri: Uri? = null
     /** Set by [replay]: the existing marker, so finishing a replay keeps the original first-use date. */
     private var replayMarker: ZenMarker? = null
@@ -80,6 +103,22 @@ class OnboardingViewModel @Inject constructor(
             pickedUri = null
             _uiState.value = OnboardingUiState(OnboardingState.WELCOME)
         }
+    }
+
+    /** Moving on from the first step drops a stale picker error; save failures stay until retried. */
+    fun clearError() {
+        val current = _uiState.value
+        if (!current.busy && current.error == OnboardingError.INVALID_FILE) _uiState.value = current.copy(error = null)
+    }
+
+    fun setTheme(mode: ThemeMode) { viewModelScope.launch { prefs.update(PrefKeys.THEME, mode.pref) } }
+
+    fun setAccent(accent: ZenAccent) { viewModelScope.launch { prefs.update(PrefKeys.PALETTE, accent.pref) } }
+
+    /** Only the built-in engines are offered here; a custom template lives in Settings. */
+    fun setSearchEngine(engine: SearchEngine) {
+        if (engine == SearchEngine.CUSTOM) return
+        viewModelScope.launch { prefs.update(PrefKeys.SEARCH_ENGINE, engine.prefValue) }
     }
 
     fun picked(uri: Uri) {

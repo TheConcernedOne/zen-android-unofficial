@@ -122,7 +122,9 @@ import app.zen.browser.prefs.OpenLinksInApps
 import app.zen.browser.ui.main.SearchEngine
 import app.zen.browser.ui.main.ToolbarPosition
 import app.zen.browser.ui.main.isValidCustomTemplate
+import app.zen.browser.ui.theme.AccentSwatches
 import app.zen.browser.ui.theme.ThemeMode
+import app.zen.browser.ui.theme.ZenAccent
 import app.zen.browser.ui.theme.ZenSize
 import app.zen.browser.ui.theme.ZenSpacing
 import app.zen.browser.ui.theme.ZenTheme
@@ -173,7 +175,7 @@ private enum class Section(val title: String, val summary: String, val icon: Ima
     GENERAL("General", "Search engine, default browser, app links", Icons.Outlined.Tune),
     TRANSLATIONS("Translation languages", "Downloaded on-device language models", Icons.Outlined.Tune),
     TABS("Tabs", "Grid or list, closing tabs", Icons.Outlined.Tab),
-    APPEARANCE("Appearance", "Toolbar position", Icons.Outlined.Palette),
+    APPEARANCE("Appearance", "Accent colour, toolbar position", Icons.Outlined.Palette),
     PRIVACY("Privacy and security", "Tracking protection, cookies, HTTPS-Only", Icons.Outlined.Security),
     PASSWORDS("Passwords", "Saved logins and exceptions", Icons.Outlined.Security),
     EXTENSIONS("Extensions", "Find and manage Firefox add-ons", Icons.Outlined.Extension),
@@ -414,6 +416,14 @@ private fun TabsSettings(viewModel: SettingsViewModel) {
 private fun AppearanceSettings(viewModel: SettingsViewModel, hideToolbarWhileScrolling: Boolean) {
     val toolbar by viewModel.toolbarPosition.collectAsStateWithLifecycle()
     val fullscreenBrowsing by viewModel.fullscreenBrowsing.collectAsStateWithLifecycle()
+    val accent by viewModel.accent.collectAsStateWithLifecycle()
+    GroupLabel(stringResource(R.string.onboarding_accent_label))
+    AccentSwatches(
+        selected = ZenAccent.fromPref(accent),
+        onSelect = { viewModel.set(PrefKeys.PALETTE, it.pref) },
+        modifier = Modifier.padding(horizontal = ZenSpacing.m),
+    )
+    Divider()
     GroupLabel("Toolbar position")
     RadioGroup(
         options = listOf(ToolbarPosition.BOTTOM.pref to "Bottom (easier to reach)", ToolbarPosition.TOP.pref to "Top"),

@@ -25,6 +25,7 @@ import app.zen.browser.ui.main.DEFAULT_WORKSPACE_ID
 import app.zen.browser.ui.main.SearchEngine
 import app.zen.browser.ui.main.ToolbarPosition
 import app.zen.browser.ui.theme.ThemeMode
+import app.zen.browser.ui.theme.ZenAccent
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -149,6 +150,7 @@ class SettingsViewModel @Inject constructor(
 
     // Appearance
     val theme = state(PrefKeys.THEME, ThemeMode.DEFAULT.pref)
+    val accent = state(PrefKeys.PALETTE, ZenAccent.DEFAULT.pref)
     val toolbarPosition = state(PrefKeys.TOOLBAR_POSITION, ToolbarPosition.BOTTOM.pref)
     val fullscreenBrowsing = state(PrefKeys.FULLSCREEN_BROWSING, true)
 

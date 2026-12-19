@@ -119,7 +119,7 @@ object ZenTheme {
 // ---------------------------------------------------------------------------------------------------------------
 // Colour. A nod to Zen desktop: the chrome sits on a calm tinted gradient "ground" (graphite at night, warm stone
 // by day), the page floats on it as a rounded card, and controls are translucent layers of the text colour on
-// that ground. One peach accent marks only what is live or can be pressed.
+// that ground. One accent (peach unless the user picks another) marks only what is live or can be pressed.
 // ---------------------------------------------------------------------------------------------------------------
 
 /** Zen is dark by default; light colours are opt-in (Settings > Miscellaneous > Light colours). */
@@ -322,6 +322,7 @@ fun ZenTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val prefs = remember(context) { (context.applicationContext as ZenBrowserApp).preferencesRepository }
     val modePref by remember(prefs) { prefs.observe(PrefKeys.THEME, ThemeMode.DEFAULT.pref) }.observeAsState()
+    val accentPref by remember(prefs) { prefs.observe(PrefKeys.PALETTE, ZenAccent.DEFAULT.pref) }.observeAsState()
     val reduceMotionPref by remember(prefs) { prefs.observe(PrefKeys.REDUCE_MOTION, false) }.observeAsState(false)
 
     val dark = when (ThemeMode.fromPref(modePref)) {
@@ -329,7 +330,8 @@ fun ZenTheme(content: @Composable () -> Unit) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val colors = if (dark) ZenDarkColors else ZenLightColors
+    val accent = ZenAccent.fromPref(accentPref)
+    val colors = remember(accent, dark) { accent.apply(if (dark) ZenDarkColors else ZenLightColors, dark) }
     val chrome = if (dark) ZenDarkChrome else ZenLightChrome
     val systemAnimationsOff = remember(context) {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f

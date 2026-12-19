@@ -21,7 +21,7 @@ object PrefKeys {
     // Appearance
     /** "dark" (default) | "system" | "light". Shown as Settings > Miscellaneous > Light colours. */
     const val THEME = "zen.general.theme"
-    /** "zen" | "dynamic" (Android 12+ wallpaper colours) */
+    /** Accent colour, a [app.zen.browser.ui.theme.ZenAccent] pref: "peach" (default) | "sage" | "sky" | "lavender" | "rose". */
     const val PALETTE = "zen.appearance.palette"
     /** "bottom" | "top" */
     const val TOOLBAR_POSITION = "zen.appearance.toolbar_position"
