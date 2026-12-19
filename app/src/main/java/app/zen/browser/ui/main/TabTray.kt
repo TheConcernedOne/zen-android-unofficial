@@ -7,6 +7,14 @@
 package app.zen.browser.ui.main
 
 import app.zen.browser.model.TabFolder
+import app.zen.browser.R
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -51,6 +59,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -168,6 +178,8 @@ class TabTrayActions(
     val onCloseAll: (isPrivate: Boolean) -> Unit,
     val onNewTab: (isPrivate: Boolean) -> Unit,
     val onMoveTab: (tabId: String, targetId: String) -> Unit,
+    val onSetPinned: (tabId: String, pinned: Boolean) -> Unit = { _, _ -> },
+    val onUnpinTabs: (Set<String>) -> Unit = {},
     val onTabSettings: () -> Unit,
     val onDismiss: () -> Unit,
     val onCreateGroup: (name: String, color: GroupColor, tabIds: Set<String>) -> Unit,
@@ -221,6 +233,7 @@ fun TabTray(
         if (privateMode) tabs.map { TrayEntry.Single(it) } else trayEntries(tabs, groups)
     }
     val entries = remember(allEntries, query) { filterTrayEntries(allEntries, query) }
+    val pinnedCount = if (privateMode) 0 else tabs.count { it.isPinned }
     val groupMenu = GroupMenuActions(
         onEdit = { group -> groupDialog = GroupDialog.Edit(group) },
         onUngroup = { group -> actions.onUngroup(group.id) },
@@ -256,6 +269,7 @@ fun TabTray(
             }
         },
         onClose = { tab -> actions.onCloseTab(tab.id) },
+        onUnpin = { tab -> actions.onSetPinned(tab.id, false) },
         onMove = { tabId, target ->
             // Dropped on a group card: join the group, as in Firefox. Otherwise take the target's place.
             if (!privateMode) {
@@ -293,6 +307,11 @@ fun TabTray(
                             selection = entries.filterIsInstance<TrayEntry.Single>().mapTo(HashSet()) { it.tab.id }
                         },
                         onAddToGroup = { groupDialog = GroupDialog.Pick(selection) },
+                        hasPinned = tabs.any { it.isPinned && it.id in selection },
+                        onUnpin = {
+                            actions.onUnpinTabs(selection)
+                            exitSelection()
+                        },
                         onClose = {
                             actions.onCloseTabs(selection)
                             exitSelection()
@@ -335,6 +354,8 @@ fun TabTray(
                     privateHidden = privateHidden,
                     onModeChange = { requestedPrivate = it },
                     hasTabs = tabs.isNotEmpty(),
+                    pinnedCount = pinnedCount,
+                    totalCount = tabs.size,
                     onSelectTabs = { selecting = true },
                     onTabSettings = actions.onTabSettings,
                     onCloseAll = { confirmCloseAll = true },
@@ -380,8 +401,24 @@ fun TabTray(
     if (confirmCloseAll) {
         AlertDialog(
             onDismissRequest = { confirmCloseAll = false },
-            title = { Text(if (privateMode) "Close all private tabs?" else "Close all tabs?") },
-            text = { Text("All ${tabs.size} ${if (privateMode) "private tabs" else "tabs"} here will close. You can undo this right after.") },
+            title = {
+                Text(when {
+                    privateMode -> "Close all private tabs?"
+                    pinnedCount > 0 -> stringResource(R.string.close_all_unpinned_title)
+                    else -> "Close all tabs?"
+                })
+            },
+            text = {
+                if (pinnedCount > 0 && !privateMode) {
+                    Text(
+                        pluralStringResource(R.plurals.close_all_will_close, tabs.size - pinnedCount, tabs.size - pinnedCount) + " " +
+                            pluralStringResource(R.plurals.close_all_pinned_stay, pinnedCount, pinnedCount) + " " +
+                            stringResource(R.string.undo_right_after),
+                    )
+                } else {
+                    Text("All ${tabs.size} ${if (privateMode) "private tabs" else "tabs"} here will close. You can undo this right after.")
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmCloseAll = false
@@ -481,6 +518,8 @@ private fun SelectionBar(
     onDone: () -> Unit,
     onSelectAll: () -> Unit,
     onAddToGroup: () -> Unit,
+    hasPinned: Boolean,
+    onUnpin: () -> Unit,
     onClose: () -> Unit,
 ) {
     Row(
@@ -501,6 +540,9 @@ private fun SelectionBar(
         IconButton(onClick = onAddToGroup, enabled = count > 0) {
             Icon(Icons.Outlined.CreateNewFolder, contentDescription = "Add to group")
         }
+        if (hasPinned) IconButton(onClick = onUnpin) {
+            Icon(Icons.Outlined.PushPin, contentDescription = stringResource(R.string.unpin_selected_tabs))
+        }
         IconButton(onClick = onClose, enabled = count > 0) {
             Icon(Icons.Default.Close, contentDescription = "Close selected tabs")
         }
@@ -513,6 +555,8 @@ private fun TrayBottomBar(
     privateHidden: Boolean,
     onModeChange: (Boolean) -> Unit,
     hasTabs: Boolean,
+    pinnedCount: Int,
+    totalCount: Int,
     onSelectTabs: () -> Unit,
     onTabSettings: () -> Unit,
     onCloseAll: () -> Unit,
@@ -521,6 +565,7 @@ private fun TrayBottomBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val allPinned = pinnedCount > 0 && totalCount == pinnedCount
     var menuOpen by remember(isPrivate) { mutableStateOf(false) }
     Row(
         modifier = modifier.fillMaxWidth().padding(ZenSpacing.l),
@@ -552,12 +597,23 @@ private fun TrayBottomBar(
                         leadingIcon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
                         onClick = { menuOpen = false; onTabSettings() },
                     )
+                    // Pinned tabs stay, so with only pinned tabs left there is nothing to close (greyed, not hidden).
+                    val canCloseAll = hasTabs && (isPrivate || !allPinned)
                     DropdownMenuItem(
-                        text = { Text(if (isPrivate) "Close all private tabs" else "Close all tabs", color = if (hasTabs) colors.error else colors.onSurfaceVariant) },
-                        leadingIcon = {
-                            Icon(Icons.Outlined.DeleteSweep, contentDescription = null, tint = if (hasTabs) colors.error else colors.onSurfaceVariant)
+                        text = {
+                            Text(
+                                when {
+                                    isPrivate -> "Close all private tabs"
+                                    pinnedCount > 0 -> stringResource(R.string.close_all_unpinned_tabs)
+                                    else -> "Close all tabs"
+                                },
+                                color = if (canCloseAll) colors.error else colors.onSurfaceVariant,
+                            )
                         },
-                        enabled = hasTabs,
+                        leadingIcon = {
+                            Icon(Icons.Outlined.DeleteSweep, contentDescription = null, tint = if (canCloseAll) colors.error else colors.onSurfaceVariant)
+                        },
+                        enabled = canCloseAll,
                         onClick = { menuOpen = false; onCloseAll() },
                     )
                 }
@@ -618,6 +674,7 @@ private class ItemCallbacks(
     val onTap: (Tab) -> Unit,
     val onSelectStart: (Tab) -> Unit,
     val onClose: (Tab) -> Unit,
+    val onUnpin: (Tab) -> Unit,
     /** [target] is a tab id, or a group card's key (see [groupKey]). */
     val onMove: (tabId: String, target: String) -> Unit,
     val onDropped: (moved: Boolean) -> Unit,
@@ -657,12 +714,15 @@ internal fun trayColumns(widthDp: Int, landscape: Boolean): Int = if (landscape)
 }
 
 /** For TalkBack's "Move earlier/later": the tab next to entry [index], at the near edge of a group. */
-private fun neighbourTab(entries: List<TrayEntry>, index: Int, earlier: Boolean): String? =
-    when (val next = entries.getOrNull(if (earlier) index - 1 else index + 1)) {
-        is TrayEntry.Single -> next.tab.id
-        is TrayEntry.Group -> if (earlier) next.tabs.first().id else next.tabs.last().id
+private fun neighbourTab(entries: List<TrayEntry>, index: Int, earlier: Boolean): String? {
+    // Tabs move only inside their own section: a pinned tab never trades places with an unpinned one.
+    val pinned = (entries.getOrNull(index) as? TrayEntry.Single)?.tab?.isPinned == true
+    return when (val next = entries.getOrNull(if (earlier) index - 1 else index + 1)) {
+        is TrayEntry.Single -> next.tab.id.takeIf { next.tab.isPinned == pinned }
+        is TrayEntry.Group -> if (pinned) null else if (earlier) next.tabs.first().id else next.tabs.last().id
         null -> null
     }
+}
 
 private fun currentIndex(entries: List<TrayEntry>, currentTabId: String?): Int = entries.indexOfFirst { entry ->
     when (entry) {
@@ -686,9 +746,6 @@ private fun TabGrid(
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val state = rememberLazyGridState()
     val motion = ZenTheme.motion
-    LaunchedEffect(Unit) {
-        currentIndex(entries, currentTabId).takeIf { it >= 0 }?.let { state.scrollToItem(it) }
-    }
     val bounds = {
         state.layoutInfo.visibleItemsInfo.map {
             ItemBounds(
@@ -698,15 +755,26 @@ private fun TabGrid(
         }
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {
+        val columns = trayColumns(maxWidth.value.toInt(), landscape)
+        LaunchedEffect(Unit) {
+            currentIndex(entries, currentTabId).takeIf { it >= 0 }?.let { index ->
+                // The empty cell after the pinned cards is an item of its own.
+                val pinnedCards = entries.takeWhile { it is TrayEntry.Single && it.tab.isPinned }.size
+                val gapItem = if (index >= pinnedCards && pinnedRowGap(pinnedCards, columns, entries.size) > 0) 1 else 0
+                state.scrollToItem(index + gapItem)
+            }
+        }
         LazyVerticalGrid(
-            columns = GridCells.Fixed(trayColumns(maxWidth.value.toInt(), landscape)),
+            columns = GridCells.Fixed(columns),
             state = state,
             contentPadding = PaddingValues(start = ZenSpacing.l, end = ZenSpacing.l, top = ZenSpacing.xs, bottom = BOTTOM_BAR_SPACE),
             horizontalArrangement = Arrangement.spacedBy(ZenSpacing.m),
             verticalArrangement = Arrangement.spacedBy(ZenSpacing.m),
             modifier = Modifier.fillMaxSize(),
         ) {
-            itemsIndexed(entries, key = { _, e -> e.key }) { index, entry ->
+            val pinnedEntries = entries.takeWhile { it is TrayEntry.Single && it.tab.isPinned }.size
+            val gap = pinnedRowGap(pinnedEntries, columns, entries.size)
+            val cell: @Composable LazyGridItemScope.(Int, TrayEntry) -> Unit = { index, entry ->
                 val itemMotion = Modifier.animateItem(
                     fadeInSpec = motion.standard(),
                     placementSpec = if (entry.key == drag.id) null else motion.standard(),
@@ -747,12 +815,17 @@ private fun TabGrid(
                                 loadThumbnail = loadThumbnail,
                                 landscape = landscape,
                                 onClose = { callbacks.onClose(tab) },
+                                onUnpin = { callbacks.onUnpin(tab) },
                                 modifier = itemModifier,
                             )
                         }
                     }
                 }
             }
+            // Pinned cards first; an empty cell after the last one keeps them out of the unpinned cards' row.
+            itemsIndexed(entries.take(pinnedEntries), key = { _, e -> e.key }) { index, entry -> cell(index, entry) }
+            if (gap > 0) item(key = "pinned-gap", span = { GridItemSpan(gap) }) { Spacer(Modifier.height(0.dp)) }
+            itemsIndexed(entries.drop(pinnedEntries), key = { _, e -> e.key }) { index, entry -> cell(pinnedEntries + index, entry) }
         }
     }
 }
@@ -818,6 +891,7 @@ private fun TabList(
                             selecting = selecting,
                             checked = tab.id in selection,
                             onClose = { callbacks.onClose(tab) },
+                            onUnpin = { callbacks.onUnpin(tab) },
                             modifier = itemModifier,
                         )
                     }
@@ -850,6 +924,24 @@ private fun TrayItem(
     // Plain remember, not the saveable default: the grid keeps saved state per tab id, so a tab brought back
     // by Undo would otherwise return already swiped away and close itself again.
     val swipe = remember(tab.id) { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, positionalThreshold = { it * 0.4f }) }
+    // A pinned tab does not swipe away: a swipe nudges it, and the close request ends in "Pinned tabs stay put".
+    val nudge = remember(tab.id) { Animatable(0f) }
+    val nudgePx = with(LocalDensity.current) { 18.dp.toPx() }
+    val reduceMotion = ZenTheme.motion.reduced
+    val scope = rememberCoroutineScope()
+    val pinnedSwipe = if (tab.isPinned && !selecting) Modifier.pointerInput(tab.id) {
+        var fired = false
+        detectHorizontalDragGestures(onDragStart = { fired = false }) { _, dragAmount ->
+            if (!fired) {
+                fired = true
+                callbacks.onClose(tab)
+                if (!reduceMotion) scope.launch {
+                    nudge.animateTo(if (dragAmount < 0) -nudgePx else nudgePx, tween(80))
+                    nudge.animateTo(0f, tween(160))
+                }
+            }
+        }
+    } else Modifier
 
     val gestures = if (tab.isIncognito) {
         Modifier.clickable(onClickLabel = "Switch to tab") { callbacks.onTap(tab) }
@@ -892,18 +984,26 @@ private fun TrayItem(
         }
     }
 
+    val pinnedState = stringResource(R.string.pin_state_pinned)
+    val unpinLabel = stringResource(R.string.unpin_tab)
     val semantics = Modifier.semantics(mergeDescendants = true) {
         role = if (selecting) Role.Checkbox else Role.Button
         selected = if (selecting) checked else current
-        if (current && !selecting) stateDescription = "Current tab"
+        val state = listOfNotNull(
+            "Current tab".takeIf { current && !selecting },
+            pinnedState.takeIf { tab.isPinned },
+        )
+        if (state.isNotEmpty()) stateDescription = state.joinToString(", ")
         onClick(label = if (selecting) "Select" else "Switch to tab") { callbacks.onTap(tab); true }
         if (!tab.isIncognito) onLongClick(label = "Select tabs") { callbacks.onSelectStart(tab); true }
         customActions = buildList {
+            if (tab.isPinned) add(CustomAccessibilityAction(unpinLabel) { callbacks.onUnpin(tab); true })
             if (!tab.isIncognito) {
                 earlierId?.let { add(CustomAccessibilityAction("Move earlier") { callbacks.onMove(tab.id, it); true }) }
                 laterId?.let { add(CustomAccessibilityAction("Move later") { callbacks.onMove(tab.id, it); true }) }
             }
-            add(CustomAccessibilityAction("Close tab") { callbacks.onClose(tab); true })
+            // A pinned tab has no Close: unpin first.
+            if (!tab.isPinned) add(CustomAccessibilityAction("Close tab") { callbacks.onClose(tab); true })
         }
     }
 
@@ -912,6 +1012,7 @@ private fun TrayItem(
         backgroundContent = {},
         modifier = modifier
             .zIndex(if (dragging) 1f else 0f)
+            .graphicsLayer { translationX = nudge.value }
             .graphicsLayer {
                 if (dragging) {
                     // Drawn where the finger is, relative to wherever the list currently lays this tab out.
@@ -924,10 +1025,10 @@ private fun TrayItem(
                     shadowElevation = 8.dp.toPx()
                 }
             },
-        gesturesEnabled = !selecting && drag.id == null,
+        gesturesEnabled = !selecting && drag.id == null && !tab.isPinned,
         onDismiss = { callbacks.onClose(tab) },
     ) {
-        content(gestures.then(semantics))
+        content(pinnedSwipe.then(gestures).then(semantics))
     }
 }
 
@@ -941,6 +1042,7 @@ private fun GridCard(
     loadThumbnail: suspend (String) -> ImageBitmap?,
     landscape: Boolean,
     onClose: () -> Unit,
+    onUnpin: () -> Unit,
     modifier: Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -965,7 +1067,7 @@ private fun GridCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            TrailingControl(tab, selecting, checked, onClose)
+            TrailingControl(tab, selecting, checked, onClose, onUnpin)
         }
         Thumbnail(
             tab = tab,
@@ -987,6 +1089,7 @@ private fun ListRow(
     selecting: Boolean,
     checked: Boolean,
     onClose: () -> Unit,
+    onUnpin: () -> Unit,
     modifier: Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -1028,12 +1131,12 @@ private fun ListRow(
                 )
             }
         }
-        TrailingControl(tab, selecting, checked, onClose)
+        TrailingControl(tab, selecting, checked, onClose, onUnpin)
     }
 }
 
 @Composable
-private fun TrailingControl(tab: Tab, selecting: Boolean, checked: Boolean, onClose: () -> Unit) {
+private fun TrailingControl(tab: Tab, selecting: Boolean, checked: Boolean, onClose: () -> Unit, onUnpin: () -> Unit) {
     if (selecting) {
         Box(Modifier.size(ZenSize.touchTarget), contentAlignment = Alignment.Center) {
             Icon(
@@ -1041,6 +1144,11 @@ private fun TrailingControl(tab: Tab, selecting: Boolean, checked: Boolean, onCl
                 contentDescription = null,
                 tint = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    } else if (tab.isPinned) {
+        // A pinned tab has no close button: the filled pin takes its place and unpins (Undo in the snackbar).
+        IconButton(onClick = onUnpin) {
+            Icon(Icons.Filled.PushPin, contentDescription = stringResource(R.string.unpin_named, tab.title), modifier = Modifier.size(ZenSize.iconSmall))
         }
     } else {
         IconButton(onClick = onClose) {
@@ -1269,6 +1377,7 @@ private fun GroupSheet(
                         selecting = false,
                         checked = false,
                         onClose = { onCloseTab(tab.id) },
+                        onUnpin = {},
                         modifier = Modifier
                             .weight(1f)
                             .clickable(onClickLabel = "Switch to tab") { onSelectTab(tab.id) },

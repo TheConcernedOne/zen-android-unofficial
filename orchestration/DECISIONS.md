@@ -127,3 +127,5 @@ Built as approved (`docs/design/tabswipe-mock`, not merged). Deviations: the fir
 - Why: three hand-edited sources had drifted (About "1.0.0-alpha", update check "v0.6.1", `versionCode` never above 1; audit B3). The new `versionCode` is above the old 1, so installs update in place, and it rises with every release as long as minor and patch stay below 100 (the build fails otherwise).
 - Release step: bump `releaseTag`, README chip and install filename together in the release commit, then tag (`docs/WORKFLOW.md` section 8). This change is not that commit, so the README still says v0.6.1 until the lead releases v1.0.0.
 
+## 2026-12-20: Pin tabs, direction B
+Built as approved (`origin/qol-pin-mock`, not merged). Owner: Delete browsing data closes pinned tabs and its dialog says so; no pin cap. Deviations: no snackbar outline, no TalkBack focus move after unpin, filled pin = Unpin and outlined = Pin (no crossed-pin icon), "Pinned tabs stay put" Unpin unpins all pinned tabs of the attempt.

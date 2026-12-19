@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -25,6 +26,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.ui.res.stringResource
+import app.zen.browser.R
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -70,7 +74,11 @@ fun stripTabWidthDp(stripWidthDp: Int, tabCount: Int): Int {
     return (stripWidthDp / tabCount).coerceIn(TAB_MIN_WIDTH_DP, TAB_MAX_WIDTH_DP)
 }
 
+private val PINNED_TAB_WIDTH = 120.dp
 private val STRIP_HEIGHT = 48.dp
+
+/** A 1 dp divider follows the pinned tabs when other tabs follow them. */
+private fun hasDivider(tabs: List<Tab>): Boolean = tabs.any { it.isPinned } && tabs.any { !it.isPinned }
 private val TAB_HEIGHT = 40.dp
 
 @Composable
@@ -82,6 +90,7 @@ fun TabStrip(
     onCloseTab: (String) -> Unit,
     onNewTab: () -> Unit,
     modifier: Modifier = Modifier,
+    onUnpinTab: (String) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val groupsById = remember(groups) { groups.associateBy { it.id } }
@@ -89,7 +98,10 @@ fun TabStrip(
     val motion = ZenTheme.motion
     // Keep the selected tab in view, as Firefox does when a tab is opened or picked elsewhere.
     LaunchedEffect(currentTabId, tabs.size) {
-        val index = tabs.indexOfFirst { it.id == currentTabId }
+        // The divider after the pinned tabs is a list item of its own, so unpinned tabs sit one place later.
+        val index = tabs.indexOfFirst { it.id == currentTabId }.let { i ->
+            if (i >= 0 && !tabs[i].isPinned && hasDivider(tabs)) i + 1 else i
+        }
         if (index >= 0) {
             val visible = state.layoutInfo.visibleItemsInfo
             if (visible.none { it.index == index && it.offset >= 0 && it.offset + it.size <= state.layoutInfo.viewportEndOffset }) {
@@ -114,21 +126,27 @@ fun TabStrip(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxHeight(),
             ) {
-                items(tabs, key = { it.id }) { tab ->
+                val pinned = tabs.filter { it.isPinned }
+                val others = tabs.filterNot { it.isPinned }
+                val stripTab: @Composable (Tab, Modifier) -> Unit = { tab, itemModifier ->
                     StripTab(
                         tab = tab,
-                        group = tab.parentId?.let(groupsById::get),
+                        group = tab.parentId?.takeUnless { tab.isPinned }?.let(groupsById::get),
                         selected = tab.id == currentTabId,
-                        width = tabWidth,
+                        width = if (tab.isPinned) PINNED_TAB_WIDTH else tabWidth,
                         onSelect = { onSelectTab(tab.id) },
-                        onClose = { onCloseTab(tab.id) },
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = motion.standard(),
-                            placementSpec = motion.standard(),
-                            fadeOutSpec = motion.exit(),
-                        ),
+                        onClose = { if (tab.isPinned) onUnpinTab(tab.id) else onCloseTab(tab.id) },
+                        modifier = itemModifier,
                     )
                 }
+                val itemMotion: LazyItemScope.() -> Modifier = {
+                    Modifier.animateItem(fadeInSpec = motion.standard(), placementSpec = motion.standard(), fadeOutSpec = motion.exit())
+                }
+                items(pinned, key = { it.id }) { stripTab(it, itemMotion()) }
+                if (hasDivider(tabs)) item(key = "pinned-divider") {
+                    Box(Modifier.width(1.dp).height(20.dp).background(colors.outlineVariant))
+                }
+                items(others, key = { it.id }) { stripTab(it, itemMotion()) }
             }
         }
         IconButton(onClick = onNewTab) {
@@ -178,10 +196,10 @@ private fun StripTab(
             )
             IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
                 Icon(
-                    Icons.Default.Close,
-                    contentDescription = "Close $title",
+                    if (tab.isPinned) Icons.Filled.PushPin else Icons.Default.Close,
+                    contentDescription = if (tab.isPinned) stringResource(R.string.unpin_named, title) else "Close $title",
                     modifier = Modifier.size(ZenSize.iconSmall),
-                    tint = colors.onSurfaceVariant,
+                    tint = if (tab.isPinned) colors.onSurface else colors.onSurfaceVariant,
                 )
             }
         }

@@ -38,6 +38,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.res.stringResource
+import app.zen.browser.R
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
@@ -45,6 +47,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
@@ -167,6 +171,7 @@ class ToolbarActions(
     val onSettings: () -> Unit,
     val onFind: () -> Unit,
     val onToggleBookmark: () -> Unit,
+    val onTogglePin: () -> Unit = {},
     val onBookmarks: () -> Unit,
     val onAddToHomeScreen: () -> Unit,
     val onPrivatePasscode: (String) -> Boolean = { false },
@@ -439,6 +444,7 @@ fun BrowserToolbar(
                         }
                         ToolbarMenu(hasPage = pageUrl.isNotEmpty(), hasSession = hasSession, runtime = runtime,
                             isPrivate = tab?.isIncognito == true, isBookmarked = isBookmarked,
+                            isPinned = tab?.isPinned == true,
                             canRead = runtime.readerable || runtime.readerView,
                             canTranslate = translationsSupported && isHttpPage(pageUrl) && !runtime.readerView,
                             privateHidden = privateHidden, ublockAction = ublockAction, actions = actions)
@@ -572,6 +578,7 @@ private fun ToolbarMenu(
     runtime: TabRuntime,
     isPrivate: Boolean,
     isBookmarked: Boolean,
+    isPinned: Boolean,
     privateHidden: Boolean,
     ublockAction: ExtensionBrowserAction?,
     canTranslate: Boolean,
@@ -616,6 +623,11 @@ private fun ToolbarMenu(
                 text = { Text("New private tab") },
                 leadingIcon = { Icon(Icons.Outlined.VisibilityOff, contentDescription = null) },
                 onClick = { run(actions.onNewPrivateTab) },
+            )
+            if (canPinTab(isPrivate, hasPage)) DropdownMenuItem(
+                text = { Text(stringResource(if (isPinned) R.string.unpin_tab else R.string.pin_tab)) },
+                leadingIcon = { Icon(if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin, contentDescription = null) },
+                onClick = { run(actions.onTogglePin) },
             )
             DropdownMenuItem(
                 text = { Text("Bookmarks") },

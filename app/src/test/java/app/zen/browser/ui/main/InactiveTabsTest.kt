@@ -39,8 +39,9 @@ class InactiveTabsTest {
         assertEquals(setOf("old"), inactiveTabIds(listOf(tab("old", 2 * day)), "missing", CloseInactiveTabs.DAY, now))
     }
 
-    @Test fun pinnedAndGroupedNormalTabsFollowTheSameAgeRule() {
-        val old = tab("pinned", 2 * day).copy(isPinned = true, parentId = "group")
-        assertEquals(setOf("pinned"), inactiveTabIds(listOf(old), null, CloseInactiveTabs.DAY, now))
+    @Test fun groupedTabsFollowTheAgeRuleButPinnedTabsAreExempt() {
+        val grouped = tab("grouped", 2 * day).copy(parentId = "group")
+        val pinned = tab("pinned", 2 * day).copy(isPinned = true)
+        assertEquals(setOf("grouped"), inactiveTabIds(listOf(grouped, pinned), null, CloseInactiveTabs.DAY, now))
     }
 }

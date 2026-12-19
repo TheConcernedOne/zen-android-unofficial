@@ -58,11 +58,12 @@ fun groupIdFromKey(key: String): String? = key.takeIf { it.startsWith(GROUP_KEY_
  */
 fun trayEntries(tabs: List<Tab>, groups: List<TabFolder>): List<TrayEntry> {
     val byId = groups.associateBy { it.id }
-    val members = tabs.filter { it.parentId != null && it.parentId in byId }.groupBy { it.parentId!! }
+    // A pinned tab is never part of a group card, even if old data says so.
+    val members = tabs.filter { !it.isPinned && it.parentId != null && it.parentId in byId }.groupBy { it.parentId!! }
     val placed = HashSet<String>()
     val entries = ArrayList<TrayEntry>()
     for (tab in tabs) {
-        val groupId = tab.parentId?.takeIf { it in byId }
+        val groupId = tab.parentId?.takeIf { !tab.isPinned && it in byId }
         when {
             groupId == null -> entries += TrayEntry.Single(tab)
             placed.add(groupId) -> entries += TrayEntry.Group(byId.getValue(groupId), members.getValue(groupId))

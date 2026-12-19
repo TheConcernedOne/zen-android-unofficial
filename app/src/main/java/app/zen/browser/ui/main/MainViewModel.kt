@@ -12,6 +12,7 @@ import androidx.lifecycle.asFlow
 import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
 import androidx.work.WorkManager
+import app.zen.browser.R
 import app.zen.browser.ZenBrowserApp
 import app.zen.browser.db.ZenDatabase
 import app.zen.browser.gecko.ExternalLink
@@ -106,7 +107,16 @@ sealed interface BrowserEvent {
     data class OpenExternal(val link: ExternalLink, val host: String, val ask: Boolean = true) : BrowserEvent
     data class Message(val text: String) : BrowserEvent
     data class TabClosed(val title: String) : BrowserEvent
-    data class TabsClosed(val count: Int) : BrowserEvent
+    data class TabsClosed(val count: Int, val pinnedKept: Int = 0) : BrowserEvent
+    /** [groupId]/[groupTitle]: the group a pinned tab was taken out of. [undoable] shows an Undo action. */
+    data class PinChanged(
+        val tabId: String, val title: String, val pinned: Boolean,
+        val groupId: String?, val groupTitle: String?, val undoable: Boolean,
+        /** Tab ids in order before the change, so Undo puts the tab (and its group) back where it was. */
+        val previousOrder: List<String> = emptyList(),
+    ) : BrowserEvent
+    /** A swipe or close hit a pinned tab; the snackbar offers Unpin. */
+    data class PinnedStayPut(val tabIds: Set<String>) : BrowserEvent
     data class InactiveTabsClosed(val count: Int) : BrowserEvent
     data class TabOpened(val tabId: String, val isPrivate: Boolean) : BrowserEvent
     data class PermissionBlocked(val notice: PermissionNotice) : BrowserEvent
@@ -157,6 +167,7 @@ class MainViewModel @Inject constructor(
 
     /** Normal tabs, in tab manager order. Room remains their source of truth. */
     val tabs: StateFlow<List<Tab>> = tabDao.getTabsByWorkspace(DEFAULT_WORKSPACE_ID)
+        .map { pinnedFirst(it) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Private tabs and their metadata live only in this ViewModel, never in a DAO or saved instance state. */
@@ -488,8 +499,9 @@ class MainViewModel @Inject constructor(
 
     private fun normalTab(tabId: String): Tab? = tabs.value.firstOrNull { it.id == tabId && !it.isIncognito }
 
+    /** Tabs that may join a group: normal and not pinned (a pinned tab belongs to the pinned section). */
     private fun normalIds(ids: Set<String>): Set<String> =
-        tabs.value.filter { it.id in ids && !it.isIncognito }.mapTo(HashSet()) { it.id }
+        tabs.value.filter { it.id in ids && !it.isIncognito && !it.isPinned }.mapTo(HashSet()) { it.id }
 
     private fun updatePrivateTab(tabId: String, change: (Tab) -> Tab) {
         _privateTabs.update { list -> list.map { if (it.id == tabId) change(it) else it } }
@@ -615,7 +627,7 @@ class MainViewModel @Inject constructor(
 
     /** Closes the shown mode; the tray can show a different mode from the current page. */
     fun closeAllTabs(isPrivate: Boolean = currentTab()?.isIncognito == true) =
-        closeTabs((if (isPrivate) _privateTabs.value else tabs.value).mapTo(HashSet()) { it.id })
+        closeTabs(closeAllIds(if (isPrivate) _privateTabs.value else tabs.value, isPrivate))
 
     /** Browsing-data deletion: no Undo, no close event, and private tabs remain in memory. */
     fun deleteAllNormalTabs(onDone: (Boolean) -> Unit) {
@@ -658,7 +670,14 @@ class MainViewModel @Inject constructor(
     }
 
     /** Closes [ids]; one Undo restores all of them with their history. */
-    fun closeTabs(ids: Set<String>) { closeTabsInternal(ids) }
+    fun closeTabs(ids: Set<String>) {
+        // Pinned tabs never close from here: unpin first. Deleting browsing data is the one path that closes them.
+        val pinned = tabs.value.filter { it.id in ids && it.isPinned }
+        if (pinned.isEmpty()) { closeTabsInternal(ids); return }
+        val allowed = closableIds(tabs.value, ids)
+        if (allowed.isEmpty()) _events.tryEmit(BrowserEvent.PinnedStayPut(pinned.mapTo(HashSet()) { it.id }))
+        else closeTabsInternal(allowed, pinnedKept = pinned.size)
+    }
 
     private fun closeTabsInternal(
         ids: Set<String>,
@@ -667,6 +686,7 @@ class MainViewModel @Inject constructor(
         justOpened: Tab? = null,
         normalTabs: List<Tab>? = null,
         inactive: Boolean = false,
+        pinnedKept: Int = 0,
     ): Job? {
         // A cached download can finish before Room's tab-list flow observes the new insert.
         val normal = (normalTabs ?: tabs.value).let { list ->
@@ -721,7 +741,8 @@ class MainViewModel @Inject constructor(
         } else null
         if (rememberClosed && !(privateHidden.value && closing.any { it.isIncognito })) _events.tryEmit(
             if (inactive) BrowserEvent.InactiveTabsClosed(closing.size)
-            else if (closing.size == 1) BrowserEvent.TabClosed(closing.single().title) else BrowserEvent.TabsClosed(closing.size)
+            else if (closing.size == 1 && pinnedKept == 0) BrowserEvent.TabClosed(closing.single().title)
+            else BrowserEvent.TabsClosed(closing.size, pinnedKept)
         )
         return deletion
     }
@@ -779,10 +800,70 @@ class MainViewModel @Inject constructor(
         createNewTab(sessions[tabId]?.getUrl() ?: tab.url)
     }
 
-    fun setPinned(tabId: String, pinned: Boolean) {
-        if (normalTab(tabId) == null) return
-        viewModelScope.launch { tabDao.setTabPinned(tabId, pinned) }
+    /**
+     * Pins or unpins a normal tab. Pinned tabs sit first and leave their group ([withPinned]). [announce] shows the
+     * snackbar; [undoable] adds Undo. [regroupId] puts an unpinned tab back in the group it was taken from.
+     */
+    fun setPinned(
+        tabId: String, pinned: Boolean, announce: Boolean = true, undoable: Boolean = false,
+        regroupId: String? = null, restoreOrder: List<String> = emptyList(),
+    ) {
+        if (tabs.value.none { it.id == tabId && !it.isIncognito }) return
+        viewModelScope.launch {
+            // Under the write lock, from the database: two quick taps each see the other's result, not a stale list.
+            val event = tabWrites.withLock {
+                db.withTransaction {
+                    val list = freshNormalTabs()
+                    val tab = list.firstOrNull { it.id == tabId } ?: return@withTransaction null
+                    if (tab.isPinned == pinned) return@withTransaction null
+                    val ordered = if (restoreOrder.isEmpty()) withPinned(list, tabId, pinned)
+                    else list.sortedBy { t -> restoreOrder.indexOf(t.id).let { if (it < 0) Int.MAX_VALUE else it } }
+                    val group = if (pinned) groups.value.firstOrNull { it.id == tab.parentId } else null
+                    tabDao.setTabPinned(tabId, pinned)
+                    if (pinned) tabDao.setTabParent(tabId, null)
+                    else if (regroupId != null && groups.value.any { it.id == regroupId }) tabDao.setTabParent(tabId, regroupId)
+                    ordered.forEachIndexed { i, t -> tabDao.updateTabOrder(t.id, i) }
+                    BrowserEvent.PinChanged(
+                        tabId, tab.title.ifBlank { displayHost(tab.url) }, pinned, group?.id, group?.title,
+                        undoable || group != null, list.map { it.id },
+                    )
+                }
+            }
+            if (announce && event != null) _events.tryEmit(event)
+        }
     }
+
+    /** Normal tabs as stored, in tab manager order (pinned first). Call inside the write lock. */
+    private suspend fun freshNormalTabs(): List<Tab> = pinnedFirst(
+        tabDao.allTabs().filter { !it.isIncognito && it.workspaceId == DEFAULT_WORKSPACE_ID }
+            .sortedWith(compareBy<Tab> { it.sortOrder }.thenByDescending { it.lastAccessed }),
+    )
+
+    /** Unpins every pinned tab in [ids] in one write (selection mode); the first selected stays the first unpinned. */
+    fun unpinTabs(ids: Set<String>) {
+        if (tabs.value.none { it.id in ids && it.isPinned }) return
+        viewModelScope.launch {
+            val count = tabWrites.withLock {
+                db.withTransaction {
+                    var list = freshNormalTabs()
+                    val targets = list.filter { it.id in ids && it.isPinned }.map { it.id }
+                    targets.reversed().forEach { list = withPinned(list, it, false) }
+                    targets.forEach { tabDao.setTabPinned(it, false) }
+                    if (targets.isNotEmpty()) list.forEachIndexed { i, t -> tabDao.updateTabOrder(t.id, i) }
+                    targets.size
+                }
+            }
+            if (count > 0) _events.tryEmit(BrowserEvent.Message(
+                getApplication<Application>().resources.getQuantityString(R.plurals.tabs_unpinned_count, count, count)))
+        }
+    }
+
+    /** Undo for the pin snackbar: the opposite change, quietly, back in the group it left. */
+    fun undoPin(event: BrowserEvent.PinChanged) =
+        setPinned(
+            event.tabId, !event.pinned, announce = false,
+            regroupId = if (event.pinned) event.groupId else null, restoreOrder = event.previousOrder,
+        )
 
     /** Moves [tabId] to [targetId]'s position within the same section (pinned or not). */
     fun moveTab(tabId: String, targetId: String) {

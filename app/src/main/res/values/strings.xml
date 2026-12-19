@@ -2,8 +2,8 @@
     <string name="app_name">Zen Android</string>
     <string name="new_tab">New Tab</string>
     <string name="close_tab">Close Tab</string>
-    <string name="pin_tab">Pin Tab</string>
-    <string name="unpin_tab">Unpin Tab</string>
+    <string name="pin_tab">Pin tab</string>
+    <string name="unpin_tab">Unpin tab</string>
     <string name="duplicate_tab">Duplicate Tab</string>
     <string name="mute_tab">Mute Tab</string>
     <string name="unmute_tab">Unmute Tab</string>
@@ -67,4 +67,39 @@
     <string name="onboarding_invalid_file">That isn\'t a Zen file</string>
     <string name="onboarding_save_failed">Couldn\'t save your welcome preferences. Please try again.</string>
     <string name="process_text_label">Search with Zen</string>
+
+    <!-- Pinned tabs -->
+    <string name="tab_pinned">Tab pinned</string>
+    <string name="tab_unpinned">Tab unpinned</string>
+    <string name="tab_pinned_from_group">Tab pinned and removed from “%1$s”</string>
+    <string name="tab_unpinned_named">%1$s unpinned</string>
+    <string name="pin_undo">Undo</string>
+    <string name="pin_unpin">Unpin</string>
+    <string name="pinned_stay_put">Pinned tabs stay put</string>
+    <string name="unpin_named">Unpin %1$s</string>
+    <string name="pin_state_pinned">Pinned</string>
+    <string name="unpin_selected_tabs">Unpin selected tabs</string>
+    <string name="close_all_unpinned_tabs">Close all unpinned tabs</string>
+    <string name="close_all_unpinned_title">Close all unpinned tabs?</string>
+    <string name="undo_right_after">You can undo this right after.</string>
+    <plurals name="close_all_will_close">
+        <item quantity="one">%d tab will close.</item>
+        <item quantity="other">%d tabs will close.</item>
+    </plurals>
+    <plurals name="close_all_pinned_stay">
+        <item quantity="one">%d pinned tab stays open.</item>
+        <item quantity="other">%d pinned tabs stay open.</item>
+    </plurals>
+    <plurals name="tabs_unpinned_count">
+        <item quantity="one">%d tab unpinned</item>
+        <item quantity="other">%d tabs unpinned</item>
+    </plurals>
+    <plurals name="tabs_closed_count">
+        <item quantity="one">%d tab closed</item>
+        <item quantity="other">%d tabs closed</item>
+    </plurals>
+    <plurals name="pinned_stays_count">
+        <item quantity="one">%d pinned stays</item>
+        <item quantity="other">%d pinned stay</item>
+    </plurals>
 </resources>

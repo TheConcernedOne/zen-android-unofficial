@@ -16,6 +16,7 @@ Version source of truth: `docs/WORKFLOW.md` > "Versions".
 | Wave 2: memory (`wave2-memory`, draft PR) | Sonnet 5.5 + Opus review subagent | `ui/main/ThumbnailStore.kt`, `ui/main/TrimMemory.kt`, `db/HistoryDao.kt` | Draft PR, tests not run (Gradle blocked in Claude shells); lead runs them. Handoff `orchestration/tasks/HANDOFF-wave2-memory-2026-12-20.md`. |
 
 | Tab swipe (`qol-tabswipe`, draft PR) | Sonnet 5.5 + Opus review subagent | `ui/main/{TabSwipe,TabSwipeUi,ZenChrome}.kt`, `MainActivity.kt`, `MainViewModel.kt`, Settings rows, `prefs/PrefKeys.kt` | Draft PR; CI is the test run; phone check pending. Handoff `orchestration/tasks/HANDOFF-qol-tabswipe-2026-12-20.md`. |
+| Pin tabs (`qol-pin`, PR #19) | Sonnet 5.5 + Opus review subagent | `ui/main/{PinnedTabs,TabTray,TabStrip,ZenChrome,InactiveTabs,TabGroups}.kt`, `MainViewModel.kt`, `MainActivity.kt`, `strings.xml` | CI green; phone check pending. Handoff `orchestration/tasks/HANDOFF-qol-pin-2026-12-20.md`. |
 
 Add one row per live session (max 3 live sessions). Remove the row when the PR merges; put one line in "Recently released/merged".
 
